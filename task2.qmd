@@ -1,0 +1,441 @@
+---
+    title:"Real Estate Price Prediction Using Ridge and Lasso Regression"
+    author:"Isaac Njuguna"
+    format:
+    html:
+    theme:cosmo
+    toc:true
+    toc_depth:3
+    toc-location: left
+        toc-title: "Contents"
+        number-sections: true
+        code-fold: true
+        code-summary: "Show code"
+        code-tools: true
+        page-layout: full
+        smooth-scroll: true
+        embed-resources: true
+    execute:
+    eval: true
+    echo: true
+    warning: false
+    message: false
+
+---
+
+# Introduction
+Accurate real estate valuation is a critical component of housing market analysis, urban planning, and financial investment strategies. Traditional ordinary least squares (OLS) regression models often struggle when confronted with multicollinearity, high-dimensional feature spaces, and noisy data, leading to overfitting and unstable coefficient estimates. To address these limitations, this project implements regularized linear regression techniques—specifically Ridge (L2) and Lasso (L1) regression—using the California Housing dataset. By penalizing large coefficients and performing automated feature selection, regularization enhances model generalization, robustness, and interpretability.
+
+## project objective
+The primary objectives of this analytical pipeline are as follows:
+- **Data Preparation & Exploratory Analysis:** Ingest and inspect the California Housing dataset, address any missing values, and analyze feature correlations using exploratory visualization techniques.
+- **Feature Engineering:** Engineer meaningful interaction features (such as rooms per household) and standardize continuous predictor variables to ensure optimal scaling for regularized regression models.
+- **Model Training & Hyperparameter Optimization:** Implement an Ordinary Least Squares (OLS) baseline alongside Ridge and Lasso regression models, utilizing GridSearchCV with cross-validation to tune regularization strength hyperparameters.
+- **Comparative Performance Evaluation:** Evaluate and benchmark model performance across standard continuous regression metrics, including Root Mean Squared Error (RMSE), Mean Absolute Error (MAE), and Coefficient of Determination.
+- **Residual Error Analysis:** Generate and analyze residual distribution curves to validate homoscedasticity, examine error patterns, and assess the goodness of fit of the optimized models.
+
+## 1.Importing libraries
+```{python}
+import pandas as pd 
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns 
+
+#data preprocessing
+from sklearn.impute import SimpleImputer 
+from sklearn.preprocessing import StandardScaler,OneHotEncoder 
+#data splitting
+from sklearn.model_selection import train_test_split,GridSearchCV 
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
+#regression models
+from sklearn.linear_model import LinearRegression,Ridge,Lasso
+#model evaluation
+from sklearn.metrics import mean_squared_error,mean_absolute_error,r2_score
+#multicollinearity
+from statsmodels.stats.outliers_influence import variance_inflation_factor
+from statsmodels.tools import add_constant
+#ignore unnecessary warnings 
+import warnings 
+warnings.filterwarnings('ignore')
+print("All Libraries imported sucessfully")
+```
+## 2.Loading the dataset
+```{python}
+df=pd.read_csv("housing.csv")
+df.head()
+```
+**Understanding the dataset**
+```{python}
+#general info about the dataset
+df.info()
+```
+## 3.Data cleaning and Preprocessing
+Before training the our data we need to check whether the dataset contains missing values,duplicate records or unsual values
+```{python}
+#check dupliccate records
+df.duplicated().sum()
+#Generate descriptive statistics
+df.describe()
+df.isnull().sum()
+```
+
+### Impute missing values
+we will use the SimpleImputer with the median strategy
+**Why median?
+The median is less affected by extreme values than the mean.it is therefore a reasonable choice for the total_bedrooms feature
+```{python}
+#create a copy of the dataset
+df_clean=df.copy()
+#initialize the imputer using the median strategy
+imputer= SimpleImputer(strategy='median')
+#select numerical columns
+numerical_columns=df_clean.select_dtypes(include=np.number).columns
+#impute missing numerical values
+df_clean[numerical_columns]=imputer.fit_transform(df_clean[numerical_columns])
+#check missing values after imputation
+df_clean.isnull().sum()
+```
+## 4.Correlation Heatmap
+After handling missing values lets examine the relationships between our numerical values
+**calculate the correlation matrix**
+```{python}
+correlation_matrix=df_clean[numerical_columns].corr()
+correlation_matrix
+```
+The correlation matrix measures the strength and direction of linear relationships between numerical variables in the dataset
+**visualize the corr heatmap**
+```{python}
+plt.figure(figsize=(12,8))
+sns.heatmap(
+    correlation_matrix,
+    annot=True,
+    cmap='coolwarm',
+    linewidths=0.5
+)
+plt.title("Correlation Heatmap of California Housing Dataset")
+plt.show()
+```
+**Insights**
+The positive correlation indicate that two variables tend to increase together,while negative correlations indicate that one variable tends to decrease as the other one increases
+**Interpretatiopn:**
+- **meadian_income** has the strongest positive correlation(0.69)with house prices
+- **latitude & total_rooms** have weak positive relationships
+- **population & longitude** have very weak negative relationships
+
+## 5.Feature Engineering
+We create new variables from the existing features to help machine learning models identify useful patterns in the data
+For our housing dataset,we will create three new features 
+**Rooms per household**
+Measures the average number of rooms available in each household.
+```{python}
+df_clean['rooms_per_household']=(df_clean['total_rooms']/df_clean['households'])
+```
+**Bedrooms per room**
+```{python}
+df_clean['bedrooms_per_room']=(df_clean['total_bedrooms']/df_clean['total_rooms'])
+```
+**population per households**
+```{python}
+df_clean['population_per_households']=(df_clean['population']/df_clean['households'])
+```
+```{python}
+df_clean[['rooms_per_household','bedrooms_per_room','population_per_households']].head()
+```
+**check the new dataset**
+```{python}
+df_clean.head()
+df_clean.shape
+```
+## 6.Multicollinearity Analysis (VIF)
+Multicollinearity occurs when two or more independent variables in a regression model are highly correlated.it can make difficult to determine the individual contribution of each feature and can make regression coefficients unstable.
+**NOTE:** We select numerical predictor variables & exclude target variable (**median_house_value**) because VIF measures relationships among independent variables
+**select numerical independent variables**
+```{python}
+# select numerical features
+X_vif=df_clean.select_dtypes(include=['number']).drop(columns=['median_house_value'])
+# display selected features
+X_vif.head()
+```
+**Calculate VIF**
+```{python}
+# add a constant to the dataset
+X_vif_constant=add_constant(X_vif)
+# calculate VIF for each feature
+vif_data=pd.DataFrame()
+vif_data['Feature']=X_vif_constant.columns
+vif_data['VIF']=[variance_inflation_factor(X_vif_constant.values,i)
+    for i in range(X_vif_constant.shape[1])
+]
+# display VIF results
+vif_data=vif_data[vif_data['Feature'] !='const']
+
+vif_data.sort_values(by='VIF',ascending=False)
+```
+**Insights from the results:**
+- **Total bedrooms(35.75)**-Has very high multicollinearity.it shares relationship with other housing total rooms and households
+- **Total rooms(34.73)**-Also has high multicollinearity suggesting substantial overlap with other variables
+- **Total rooms(16.45)**-high multicollinearity which is consistent with the strong correlations we observed in heatmap
+- **lattitude & latitude(9.3&9.02)**-relatively high values partly because geographical coordinates can have relationships with one another and other predictors
+- **Engineered features**-three features have relatively low VIF values.suggests they provide information that is less linearly redundant with the other predictors
+### Handling multicollinearity
+We will use VIF threshold of 10 as a practical guide.
+**Iterative VIF feature selection**
+```{python}
+# Start with the numerical independent variables
+X_selected = X_vif.copy()
+# Set the VIF threshold
+threshold = 10
+# Store removed features
+removed_features = []
+while True:
+    X_constant = add_constant(X_selected)
+    vif_values = pd.DataFrame()
+    vif_values['Feature'] = X_constant.columns
+    vif_values['VIF'] = [
+        variance_inflation_factor(
+            X_constant.values, i
+        )
+        for i in range(X_constant.shape[1])
+    ]
+    # Exclude constant
+    vif_values = vif_values[
+        vif_values['Feature'] != 'const'
+    ]
+    # Find highest VIF
+    highest_vif = vif_values['VIF'].max()
+    if highest_vif <= threshold:
+        break
+    feature_to_remove = vif_values.loc[
+        vif_values['VIF'].idxmax(), 'Feature'
+    ]
+    removed_features.append(feature_to_remove)
+    X_selected = X_selected.drop(
+        columns=[feature_to_remove]
+    )
+# Display removed features
+print("Removed features:", removed_features)
+# Display final VIF
+print("\nFinal VIF results:")
+print(vif_values.sort_values(
+    by='VIF', ascending=False
+))
+```
+```{python}
+df_clean.isnull().sum()
+```
+## 7.Standardization of continous variables and encoding categorical attributes
+**separate independent and dependent variable**
+```{python}
+# standardization & categorical Encoding
+x=df_clean.drop(columns=['median_house_value'])
+y=df_clean['median_house_value']
+# display the shape
+print("Features shape:",x.shape)
+print("Target shape:",y.shape)
+```
+**Split the dataset**
+We split the data into training and testing sets befor fitting preprocessing steps.this prevent data leakage.
+```{python}
+x_train,x_test,y_train,y_test=train_test_split(x,y,test_size=0.2,random_state=42)
+print("Training data:",x_train.shape)
+print("Testing data:",x_test.shape)
+```
+**Identify numerical and categorical columns**
+```{python}
+# Identify numerical and categorical columns
+numerical_features = x_train.select_dtypes(
+    include=['int64', 'float64']
+).columns
+categorical_features = x_train.select_dtypes(
+    include=['object', 'category']
+).columns
+print("Numerical features:", list(numerical_features))
+print("Categorical features:", list(categorical_features))
+```
+
+**standardize and encode the features**
+- We use StandardScaler to standardize numerical varibles
+- OneHotEncoder to convert categorical var into numerical form
+- SimpleImputer to handle any remaining missing values
+```{python}
+# Numerical preprocessing
+numerical_pipeline = Pipeline([
+    ('imputer', SimpleImputer(strategy='median')),
+    ('scaler', StandardScaler())
+])
+
+# Categorical preprocessing
+categorical_pipeline = Pipeline([
+    ('imputer', SimpleImputer(strategy='most_frequent')),
+    ('encoder', OneHotEncoder(handle_unknown='ignore'))
+])
+
+# Combine preprocessing steps
+preprocessor = ColumnTransformer([
+    ('num', numerical_pipeline, numerical_features),
+    ('cat', categorical_pipeline, categorical_features)
+])
+
+# Fit on training data and transform both datasets
+x_train_scaled = preprocessor.fit_transform(x_train)
+x_test_scaled = preprocessor.transform(x_test)
+
+print("Training shape:", x_train_scaled.shape)
+print("Testing shape:", x_test_scaled.shape)
+
+```
+## 8.Train the Ridge Regression model
+Ridge Regression uses L2 regularization to reduce the impact of multicollinearity and help prevent overfitting
+```{python}
+ridge=Ridge()
+#define parameter values to test
+ridge_params = {
+    'alpha':[0.001, 0.01, 0.1,1, 10, 100]
+}
+# apply GridsearchCV
+ridge_grid= GridSearchCV(
+    ridge,
+    ridge_params,
+    cv=5,
+    scoring='neg_mean_squared_error'
+)
+#train the model
+ridge_grid.fit(x_train_scaled,y_train)
+# display best parameters
+print("Best Ridge Alpha:",ridge_grid.best_params_)
+print("Best Ridge Score:",ridge_grid.best_score_)
+```
+**Interpretation of the results**
+- Best Ridge Alpa(1)-The tested values 1 gave the best cross-validation result.
+- Best Ridge Score(-4605734368.64)-Thi is a negative MSE,because we used **neg_mean_squared_error as the scoring method.The corresponding MSE is approximately 4.6 billion
+## 9.Train the Lasso Regression model
+```{python}
+lasso=Lasso(max_iter=10000)
+#define parameters values to test
+lasso_params={
+    'alpha':[0.001,0.01,0.1,1,10,100]
+}
+#apply GridSearchCV()
+lasso_grid=GridSearchCV(
+    lasso,
+    lasso_params,
+    cv=5,
+    scoring='neg_mean_squared_error'
+)
+#Train the model
+lasso_grid.fit(x_train_scaled,y_train)
+#dsplay parameters
+print("Best Lasso Alpha:",lasso_grid.best_params_)
+print("Best Lasso Score:",lasso_grid.best_score_)
+```
+Lasso uses L1 regularization to reduce the magnitude of regression coefficients and can eliminate less important features by assigning their coefficients zero.The results were very close to those of Ridge Regression indicating similar cross-validation perfomance
+
+## 10.Train Ordinary Least Squares (OLS)Baseline model
+We train a standard OLS  model without regularization to serve as our baseline performance benchmark against Ridge(L2) & Lasso(L1)models
+```{python}
+ols_model=LinearRegression()
+ols_model.fit(x_train_scaled,y_train)
+#generate predictions on the test set
+ols_predictions=ols_model.predict(x_test_scaled)
+```
+
+## 11.Model Evaluation and Perfomance Comparison
+We compute RMSE,MAE &R2 across all three models on the unseen test dataset
+```{python}
+# Extract best estimators from GridSearchCV
+best_ridge = ridge_grid.best_estimator_
+best_lasso = lasso_grid.best_estimator_
+
+# Generate test predictions for tuned models
+ridge_predictions = best_ridge.predict(x_test_scaled)
+lasso_predictions = best_lasso.predict(x_test_scaled)
+
+# Calculate metrics for OLS
+ols_rmse = np.sqrt(mean_squared_error(y_test, ols_predictions))
+ols_mae = mean_absolute_error(y_test, ols_predictions)
+ols_r2 = r2_score(y_test, ols_predictions)
+
+# Calculate metrics for Ridge
+ridge_rmse = np.sqrt(mean_squared_error(y_test, ridge_predictions))
+ridge_mae = mean_absolute_error(y_test, ridge_predictions)
+ridge_r2 = r2_score(y_test, ridge_predictions)
+
+# Calculate metrics for Lasso
+lasso_rmse = np.sqrt(mean_squared_error(y_test, lasso_predictions))
+lasso_mae = mean_absolute_error(y_test, lasso_predictions)
+lasso_r2 = r2_score(y_test, lasso_predictions)
+
+# Compile results into a clean comparison DataFrame
+evaluation_results = pd.DataFrame({
+    'Model': ['Ordinary Least Squares (OLS)', 'Ridge Regression (L2)', 'Lasso Regression (L1)'],
+    'RMSE': [ols_rmse, ridge_rmse, lasso_rmse],
+    'MAE': [ols_mae, ridge_mae, lasso_mae],
+    'R² Score': [ols_r2, ridge_r2, lasso_r2]
+})
+
+print(evaluation_results.to_string(index=False))
+```
+**Insights:**
+- R2 Score: All three models yield very comparable performance,confirming that our feature selection and VIF reduction maintained strong predictive power
+
+## 12.Visualization:Predicted vs Actual &Residual Distribution
+- **Predicted vs Actual scatter plot:**-Compares model predictions against ground truth values.perfect predictions would lie exactly along the red dashed diagonal 
+- **Residual Distribution curve:** Evaluates whether models errors(residuals) are normally distributed around zero 
+```{python}
+# Set plot aesthetics
+plt.style.use('seaborn-v0_8-whitegrid')
+
+# 1. Predicted vs Actual Values Plot
+plt.figure(figsize=(8, 6))
+plt.scatter(y_test, ridge_predictions, alpha=0.3, color='royalblue', edgecolor='k', s=20)
+plt.plot([y_test.min(), y_test.max()], [y_test.min(), y_test.max()], 'r--', lw=2, label='Ideal Fit')
+plt.xlabel('Actual Median House Value', fontsize=12)
+plt.ylabel('Predicted Median House Value', fontsize=12)
+plt.title('Predicted vs. Actual Values (Ridge Regression)', fontsize=14, fontweight='bold')
+plt.legend()
+plt.show()
+
+# 2. Residual Distribution Curve
+residuals = y_test - ridge_predictions
+plt.figure(figsize=(8, 6))
+sns.histplot(residuals, kde=True, color='purple', bins=50)
+plt.xlabel('Residuals (Actual - Predicted)', fontsize=12)
+plt.ylabel('Density', fontsize=12)
+plt.title('Residual Distribution Curve', fontsize=14, fontweight='bold')
+plt.axvline(0, color='red', linestyle='--', linewidth=1.5, label='Zero Error')
+plt.legend()
+plt.show()
+```
+**Insights:**
+- The scatter plot shows a strong alignment along the diagonal though higher end house values show some flattening/under-prediction (common in housing datasets due to price capping)
+- The residual histogram closely approximates a normal distribution centered around zero,verfying that our linear models satisfy standard regression assumptions without severe systematic bias 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+## 10.Genarate predictions
+```{python}
+#generate predictions using Lasso & Ridge
+ridge_predictions=ridge_grid.predict(x_test_scaled)
+lasso_predictions=lasso_grid.predict(x_test_scaled)
+print("Ridge predictions:",ridge_predictions[:5])
+print("Lasso predictions:",lasso_predictions[:5])
+```
+**Insights:**- The Ridge & Lasso regression models produced very similar house price predictions.This indicates that both regulirization techniques generated comparable predictions on the selected observations.However,further evaluation using such as R2,MAE AND RMSE is necessary to determine which model perfomrs better
+```{python}
+lasso_coefficients=pd.Series(lasso_grid.best_estimator_.coef_,index=x_train.columns)
+print(lasso_coefficients)
+```
+
