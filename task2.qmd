@@ -2,11 +2,11 @@
     title:"Real Estate Price Prediction Using Ridge and Lasso Regression"
     author:"Isaac Njuguna"
     format:
-    html:
-    theme:cosmo
-    toc:true
-    toc_depth:3
-    toc-location: left
+      html:
+        theme:cosmo
+        toc:true
+        toc-depth:3
+        toc-location: left
         toc-title: "Contents"
         number-sections: true
         code-fold: true
@@ -16,11 +16,10 @@
         smooth-scroll: true
         embed-resources: true
     execute:
-    eval: true
-    echo: true
-    warning: false
-    message: false
-
+      eval: true
+      echo: true
+      warning: false
+      message: false
 ---
 
 # Introduction
