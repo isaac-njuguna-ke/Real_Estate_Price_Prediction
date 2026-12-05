@@ -1,12 +1,12 @@
 ---
-    title:"Real Estate Price Prediction Using Ridge and Lasso Regression"
-    author:"Isaac Njuguna"
-    format:
-      html:
-        theme:cosmo
-        toc:true
-        toc-depth:3
-        toc-location: left
+title:"Real Estate Price Prediction Using Ridge and Lasso Regression"
+author:"Isaac Njuguna"
+format:
+   html:
+    theme:cosmo
+    toc:true
+    toc-depth:3
+    toc-location: left
         toc-title: "Contents"
         number-sections: true
         code-fold: true
@@ -434,6 +434,8 @@ print("Lasso predictions:",lasso_predictions[:5])
 ```
 **Insights:**- The Ridge & Lasso regression models produced very similar house price predictions.This indicates that both regulirization techniques generated comparable predictions on the selected observations.However,further evaluation using such as R2,MAE AND RMSE is necessary to determine which model perfomrs better
 ```{python}
+print(len(lasso_grid.best_estimator_.coef_))
+print(len(x_train.columns))
 lasso_coefficients=pd.Series(lasso_grid.best_estimator_.coef_,index=x_train.columns)
 print(lasso_coefficients)
 ```
